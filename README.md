@@ -96,6 +96,14 @@ export ANTHROPIC_MODEL=claude-opus-5-5   # optional; this is the default
 
 If Claude declines a request, it is retried automatically on a fallback model in the same call (Anthropic's server-side fallbacks).
 
+### Try it on the sample
+
+```sh
+npm run sample
+```
+
+Makes one one-pager for a fictional buyer from the sample inputs in [`lib/onepager/fixtures.ts`](lib/onepager/fixtures.ts). It prints each draft's score and what fell short as it goes, then the final page block by block, and saves every draft and review to `runs/` as JSON. It uses Claude directly, so `AI_PROVIDER` isn't needed, but credentials are, and it costs real model calls (see Cost below).
+
 ### Make a one-pager
 
 ```ts
