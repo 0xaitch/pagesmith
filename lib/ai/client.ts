@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { anthropicLLM } from "./providers/anthropic";
 
 /**
  * Provider-agnostic LLM interface. Implement one adapter per provider
@@ -15,9 +16,10 @@ export interface LLMClient {
   generateText(args: { system: string; prompt: string; maxTokens?: number }): Promise<string>;
 }
 
+/** The model named by AI_PROVIDER, or null when none is set (code checks still run without one). */
 export function getLLM(): LLMClient | null {
   const provider = process.env.AI_PROVIDER;
-  if (!provider) return null; // pipeline runs with heuristic fallbacks
-  // TODO: add adapters in lib/ai/providers/<name>.ts and switch on `provider`.
-  throw new Error(`AI_PROVIDER "${provider}" has no adapter yet (see lib/ai/client.ts)`);
+  if (!provider) return null;
+  if (provider === "anthropic") return anthropicLLM();
+  throw new Error(`AI_PROVIDER "${provider}" has no adapter (available: anthropic)`);
 }

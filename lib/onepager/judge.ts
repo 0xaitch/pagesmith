@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 import type { LLMClient } from "@/lib/ai/client";
-import { CRITERIA, RUBRIC_VERSION, type CriterionResult, type GateResult, type Score } from "./rubric";
+import { CRITERIA, JOB_SHAPES, RUBRIC_VERSION, type CriterionResult, type GateResult, type Score } from "./rubric";
 import type { Block, Draft, Intake } from "./types";
 
 export const JUDGED_IDS = CRITERIA.filter((c) => c.method !== "auto").map((c) => c.id);
@@ -67,7 +67,7 @@ How to score
 Special instructions
 - A1: the headline is the block with role "headline". It must name the intake's pain or the outcome the buyer wants. A product or company name as the headline scores 0.
 - A2: ask whether the page would need rewriting before it could go to a different role. If not, score 0.
-- A4: the job is in the intake. executive_brief = outcome, a few numbers, cost of inaction. champion_kit = talking points and answers to pushback the champion can reuse. technical_fit = how it fits the buyer's stack, requirements, security posture. comparison = side-by-side against alternatives, total cost, switching risk. recap = the buyer's words reflected back, proposed scope, next step.
+- A4: the job is in the intake. ${Object.entries(JOB_SHAPES).map(([job, shape]) => `${job} = ${shape}`).join(". ")}.
 - B1: read only the first 15 words of the page in reading order. Score 2 if the main conclusion is there.
 - B3: a number counts only if it measures an outcome tied to the buyer's pain, not a vendor fact (team size, years in business).
 - D1: you are given a blind skim: what a reader with no context understood from the top zone and the call to action alone. Compare its offer, audience and next step with the intake. Count how many of the three are correct and specific. 3 correct = 2, 2 correct = 1, 0 or 1 correct = 0.
@@ -104,8 +104,9 @@ Score these criteria: ${JUDGED_IDS.join(", ")}. Then decide G3.`;
 /* ---------------- running it ---------------- */
 
 export async function judge(llm: LLMClient, d: Draft, intake: Intake): Promise<{ gate: GateResult; scores: CriterionResult[]; skim: SkimResult }> {
-  const skim = await llm.generateObject({ system: SKIM_SYSTEM, prompt: skimText(d), schema: SkimResult, maxTokens: 300 });
-  const out = await llm.generateObject({ system: JUDGE_SYSTEM, prompt: judgePrompt(d, intake, skim), schema: JudgeResult, maxTokens: 3000 });
+  const skim = await llm.generateObject({ system: SKIM_SYSTEM, prompt: skimText(d), schema: SkimResult, maxTokens: 8000 });
+  // Limits include the model's thinking, so they sit well above the size of the answer itself.
+  const out = await llm.generateObject({ system: JUDGE_SYSTEM, prompt: judgePrompt(d, intake, skim), schema: JudgeResult, maxTokens: 16000 });
 
   const byId = new Map(out.scores.map((s) => [s.id, s]));
   const scores = JUDGED_IDS.map((id): CriterionResult => {

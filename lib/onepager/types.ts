@@ -21,8 +21,18 @@ export const Intake = z.object({
   objection: z.string().optional(),
   trigger: z.string().optional(), // why now: audit, raise, incident nearby...
   competitors: z.array(z.string()).default([]),
+  nextStep: z.string().optional(), // the seller's proposed next step, e.g. "30-min scoping call, week of Jan 12"
 });
 export type Intake = z.infer<typeof Intake>;
+
+/** Who is selling what. The page is about the buyer, but it has to know what it is offering. */
+export const Offer = z.object({
+  seller: z.string(),
+  product: z.string(),
+  summary: z.string(), // one or two plain sentences: what it does and for whom
+  brandColor: z.string().optional(), // #rrggbb
+});
+export type Offer = z.infer<typeof Offer>;
 
 /** One approved fact the generator may use. Nothing outside the library may appear as a claim. */
 export const LibraryItem = z.object({

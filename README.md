@@ -4,31 +4,43 @@
 
 When a buyer asks for a one-pager, they usually get a generic brochure, skim it for five seconds and move on. Pagesmith starts from the reader instead: who they are, what hurts, what they'll object to, and what the page has to do for them. It then refuses to let a draft through until it would hold up in front of that reader.
 
-> **Status:** early. The review engine (rubric, code checks and model judge) is built and tested. The draft generator and renderer are next. See [Roadmap](#roadmap).
+> **Status:** early. The generator, the review (rubric, code checks and model judge) and the Claude connection are built and tested against a fake model. It hasn't had a real run yet, and there's no renderer: a finished one-pager is structured data, not yet a PDF or page. See [Roadmap](#roadmap).
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    I[Intake<br/>buyer, role, job, pain] --> G[Generator]
+    O[Offer<br/>seller, product] --> G[Generator]
+    I[Intake<br/>buyer, role, job, pain] --> G
     L[Content library<br/>approved, sourced facts] --> G
     G --> D[Draft<br/>blocks on a page grid]
     D --> C{Code checks<br/>free, no model}
-    C -- a gate fails --> X[Regenerate]
+    C -- a gate fails --> X[Start again,<br/>told why]
     C -- gates pass --> S[Blind 5-second skim]
     S --> J[Model judge]
     J --> R{Score / 100}
     R -- 80 or more --> Ship
-    R -- 65 to 79 --> V[Revise the weak criteria]
+    R -- 65 to 79 --> V[Revise only the<br/>weak criteria]
     R -- under 65 --> X
-    V --> G
+    V --> D
     X --> G
 ```
 
-1. **Intake.** Who reads the page (a CFO, a CISO, an engineer, procurement), what job it does for them (champion kit, comparison, executive brief, technical fit, recap), their pain, their likely objection, and why now.
-2. **Content library.** Every number, customer and quote the page can use, each with its source. Nothing outside the library can appear as a claim.
-3. **Draft.** Blocks with a role, a place on the page, a type size and the library items they cite. That makes placement and sourcing checkable before anything is rendered.
-4. **Review.** Free code checks run first. Only drafts that pass every gate are sent to the model, which first skims the page blind, then scores it.
+**Inputs**
+
+1. **Offer.** Who is selling what: the seller, the product, a one-line summary, the brand colour.
+2. **Intake.** Who reads the page (a CFO, a CISO, an engineer, procurement), what job it does for them (champion kit, comparison, executive brief, technical fit, recap), their pain (in their own words if you have them), their likely objection, why now, and the next step you want to propose.
+3. **Content library.** Every number, customer and quote the page can use, each with its source. Nothing outside the library can appear as a claim.
+
+**Steps**
+
+1. **Write.** Claude writes the whole page as blocks: what each says, where it sits, its type size and colours, and which library items it cites. Its instructions are built from the same rubric the review uses. The buyer's details are taken from the intake, never from the model.
+2. **Check.** Free code checks run first. A draft that fails a gate (an unsourced number, an invented quote, two asks) is discarded without paying for a review, and the next attempt is told why.
+3. **Skim.** A separate Claude call sees only the headline, the key number and the call to action, and says what it thinks is offered, to whom, and what to do next.
+4. **Judge.** Claude scores the rest against the rubric, quoting the text behind every score and suggesting one fix for each weak point.
+5. **Decide.** 80 or more ships. 65 to 79 goes back with only the weak criteria and their fixes, up to 2 times. Under 65 starts over. After 2 attempts, the best draft is returned, marked as not shipped.
+
+You get back the final draft, its score and reasons, and every draft and review along the way.
 
 ## The rubric
 
@@ -70,6 +82,41 @@ npm test
 npm run typecheck
 ```
 
+The tests use a fake model, so they make no API calls and cost nothing.
+
+### Connect Claude
+
+Pagesmith uses Claude Opus 5.5 through the official Anthropic SDK.
+
+```sh
+ant auth login   # or set ANTHROPIC_API_KEY
+export AI_PROVIDER=anthropic
+export ANTHROPIC_MODEL=claude-opus-5-5   # optional; this is the default
+```
+
+If Claude declines a request, it is retried automatically on a fallback model in the same call (Anthropic's server-side fallbacks).
+
+### Make a one-pager
+
+```ts
+import { getLLM } from "./lib/ai/client";
+import { makeOnePager } from "./lib/onepager/pipeline";
+
+const result = await makeOnePager({
+  offer, intake, library,
+  llm: getLLM()!,
+  onStep: (s) => console.log(s.kind, s.review.total, s.review.decision),
+});
+// result.status: "ship" | "best_effort"
+// result.draft:  the page as blocks
+// result.review: score, gate results, every criterion with its reason
+// result.steps:  every draft and review along the way
+```
+
+See [`lib/onepager/fixtures.ts`](lib/onepager/fixtures.ts) for a complete sample offer, intake and library.
+
+**Cost:** a draft that passes first time takes 3 model calls (write, skim, judge). Each revision adds 3. The worst case, 2 attempts with 2 revisions each, is 18.
+
 ### Check a draft without a model
 
 ```ts
@@ -80,39 +127,33 @@ const { gates, scores } = autoChecks(draft, intake, library);
 // scores: [{ id: "C3", score: 1, reason: "Filler: seamless, robust", fix: "..." }, ...]
 ```
 
-### Full review with a model
-
-```ts
-import { reviewOnePager } from "./lib/onepager/review";
-
-const review = await reviewOnePager(draft, intake, library, llm);
-// review.decision:  "ship" | "revise" | "regenerate"
-// review.total:     0–100
-// review.reviseIds: the criteria to fix, e.g. ["A1", "E1"]
-```
-
-`llm` is anything that implements the small interface in [`lib/ai/client.ts`](lib/ai/client.ts). No provider is wired in yet.
-
 ## Project layout
 
 ```
 lib/
 ├── ai/
-│   └── client.ts         model interface (provider-agnostic)
+│   ├── client.ts            model interface; picks the provider from AI_PROVIDER
+│   └── providers/
+│       └── anthropic.ts     Claude: structured output, refusal fallback
 └── onepager/
-    ├── rubric.ts         gates, criteria, weights, thresholds
-    ├── types.ts          intake, content library, draft blocks
-    ├── checks.ts         code checks: no model needed
-    ├── judge.ts          blind-skim and judge prompts
-    ├── review.ts         runs it all and decides
-    └── onepager.test.ts
+    ├── types.ts             offer, intake, content library, draft blocks
+    ├── generate.ts          writes and revises drafts
+    ├── rubric.ts            gates, criteria, weights, thresholds
+    ├── checks.ts            code checks: no model needed
+    ├── judge.ts             blind-skim and judge prompts
+    ├── review.ts            code checks, then the judge, then the decision
+    ├── pipeline.ts          the full loop: write, review, revise, retry
+    ├── fixtures.ts          sample inputs used by the tests
+    └── *.test.ts
 ```
 
 ## Roadmap
 
 - [x] Rubric, code checks and model judge
-- [ ] Model adapter
-- [ ] Draft generator: intake and library in, blocks out
+- [x] Claude adapter
+- [x] Draft generator and the write–review–revise loop
+- [ ] First real run, and tuning the prompts from what it produces
+- [ ] A way to enter the offer, intake and library without writing code
 - [ ] Renderer: blocks to PDF and a shareable page, measuring page count and white space
 - [ ] Calibration: compare judge scores with human scores on 10–20 real one-pagers
 - [ ] Variants: one deal, a page for each person on the buying committee

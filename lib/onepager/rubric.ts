@@ -19,6 +19,15 @@ export interface CriterionDef {
 
 export const RUBRIC_VERSION = "0.1";
 
+/** What each job's page must contain (A4). Shared by the generator and the judge. */
+export const JOB_SHAPES: Record<string, string> = {
+  executive_brief: "the outcome, a few numbers, the cost of doing nothing",
+  champion_kit: "talking points and answers to pushback that the champion can reuse internally",
+  technical_fit: "how it fits the buyer's stack, requirements, security posture",
+  comparison: "a side-by-side against the alternatives, total cost, switching risk",
+  recap: "the buyer's own words reflected back, the proposed scope, the next step",
+};
+
 export const GATES: GateDef[] = [
   { id: "G1", name: "Fits on one page", method: "auto" },
   { id: "G2", name: "Every number is sourced from the library", method: "auto" },
