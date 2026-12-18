@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { createRun, getProfile, listRuns, upsertUser } from "@/lib/db";
 import { Intake } from "@/lib/onepager/types";
-import { retryKeyboard, triggerStep } from "@/lib/runs";
+import { retryKeyboard, startWork } from "@/lib/runs";
 import { getSession } from "@/lib/session";
 import { sendMessage } from "@/lib/telegram/bot";
 
@@ -32,8 +32,10 @@ export async function POST(req: Request) {
 
   after(async () => {
     try {
-      await sendMessage(s.user.id, `On it: a one-pager for the ${intake.buyerRole} at ${intake.buyerCompany}. It usually takes a few minutes; I'll send the PDF here.`);
-      await triggerStep(id);
+      const started = await startWork(id);
+      await sendMessage(s.user.id, started === "started"
+        ? `On it: a one-pager for the ${intake.buyerRole} at ${intake.buyerCompany}. It usually takes a few minutes; I'll send the PDF here.`
+        : `Got it: a one-pager for the ${intake.buyerRole} at ${intake.buyerCompany}. It's busy right now, so it'll be picked up within the hour; I'll send the PDF here.`);
     } catch (e) {
       console.error(`run ${id} did not start:`, (e as Error).message);
       await sendMessage(s.user.id, "That one-pager didn't start.", retryKeyboard(id)).catch(() => {});

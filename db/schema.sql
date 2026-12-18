@@ -29,10 +29,15 @@ create table if not exists runs (
   library     jsonb not null,
   state       jsonb,
   error       text,
-  -- Set while a step is working on the run, so two requests never work on it at once.
+  -- Set while a step is working on the run, so two workers never work on it at once.
   lock_until  timestamptz,
+  -- How many times a worker has picked the run up; a run that keeps dying is given up on.
+  claims      int not null default 0,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
+
+-- For databases made before the column existed.
+alter table runs add column if not exists claims int not null default 0;
 
 create index if not exists runs_by_user on runs (telegram_id, created_at desc);

@@ -56,23 +56,27 @@ A few minutes later the bot sends the PDF to your chat, with its score.
 
 **Login.** Telegram tells the app who opened it, signed with the bot's key; the server checks the signature on every request. There are no passwords. Only Telegram accounts on the allowlist (`ALLOWED_TELEGRAM_IDS`) get in; anyone else who messages the bot is told their Telegram id, to send to you if they should have access.
 
-**Running in the background.** Making a one-pager takes 3 to 18 model calls, longer than a hosted request may last. So each request makes one call (write, skim, judge or revise), saves the run's progress to the database and starts the request for the next step. If a step fails, the bot says why and offers **Try again**, which carries on from the last saved step without repeating paid calls.
+**Who does the writing.** Making a one-pager takes 3 to 18 model calls. Pagesmith can get them done two ways:
+
+- **A Claude Code scheduled task (no API key).** Submitting the form saves the request and fires a [Claude Code scheduled task](https://code.claude.com/docs/en/routines.md), which runs in the cloud on your Claude plan. The session works through [`agent/INSTRUCTIONS.md`](agent/INSTRUCTIONS.md): the script [`scripts/agent.ts`](scripts/agent.ts) runs the same pipeline, and whenever it needs the model it writes the request to a file and the session answers. The blind skim and the judge are answered by fresh subagents that never saw how the draft was written. The task also runs every hour, to pick up anything the fire missed. Each run uses your plan's Claude Code usage.
+- **The Claude API (paid per call).** Each request makes one model call (write, skim, judge or revise), saves the run's progress and starts the request for the next step, so none comes near the hosting time limit.
+
+Either way, progress is saved to the database after every step. If a run stops, the bot says why and offers **Try again**, which carries on from the last saved step.
 
 ```mermaid
 sequenceDiagram
     participant U as You (Telegram)
     participant A as Mini app
-    participant S as Server
     participant DB as Database
+    participant W as Claude Code task
     U->>A: Make the one-pager
-    A->>S: POST /api/runs
-    S->>DB: save run
-    S-->>U: "On it"
-    loop one model call per request
-        S->>S: POST /api/runs/step
-        S->>DB: load progress, do one step, save
+    A->>DB: save request
+    A->>W: fire the task
+    A-->>U: "On it"
+    loop until nothing is waiting
+        W->>DB: pick up a request, save each step
     end
-    S-->>U: PDF and score
+    W-->>U: PDF and score
 ```
 
 ## The rubric
@@ -173,7 +177,7 @@ Rendering needs no model and costs nothing.
 
 ### Run the Telegram app
 
-It's hosted on Vercel with a Neon Postgres database (both have free plans), and needs a Telegram bot. Telegram only opens mini apps from a public `https` address, so it has to be deployed to be used from Telegram.
+It's hosted on Vercel with a Neon Postgres database (both have free plans), needs a Telegram bot, and uses a Claude Code scheduled task to do the writing (needs a Claude Pro, Max, Team or Enterprise plan; no API key). Telegram only opens mini apps from a public `https` address, so it has to be deployed to be used from Telegram.
 
 1. **Create the bot.** In Telegram, message [@BotFather](https://t.me/BotFather), send `/newbot` and follow the steps. Keep the token it gives you secret.
 2. **Create the database.** Make a project on [Neon](https://neon.tech), copy its connection string, then create the tables:
@@ -181,12 +185,17 @@ It's hosted on Vercel with a Neon Postgres database (both have free plans), and 
    cp .env.example .env.local   # fill in DATABASE_URL
    npm run db:setup
    ```
-3. **Deploy.** Import the repo into [Vercel](https://vercel.com) and add the settings from [`.env.example`](.env.example) under *Project Settings → Environment Variables*:
+3. **Set up the worker.** At [claude.ai/code](https://claude.ai/code):
+   1. Create a cloud environment. Set network access to **Limited**, and add `*.neon.tech` and `api.telegram.org` under allowed domains. Add the environment variables `DATABASE_URL` and `TELEGRAM_BOT_TOKEN`.
+   2. Create a scheduled task at [claude.ai/code/routines](https://claude.ai/code/routines) with this repository, that environment, an **hourly** schedule, and this prompt:
+      > Read agent/INSTRUCTIONS.md in this repository and follow it exactly.
+   3. Add an **API** trigger to the task and generate its token. Keep the URL and the token (shown once) for the next step.
+4. **Deploy.** Import the repo into [Vercel](https://vercel.com) and add the settings from [`.env.example`](.env.example) under *Project Settings → Environment Variables*:
 
    | Setting | What it is |
    |---|---|
-   | `AI_PROVIDER` | `anthropic` |
-   | `ANTHROPIC_API_KEY` | Your Claude API key |
+   | `CLAUDE_TASK_FIRE_URL` | The task's API trigger URL |
+   | `CLAUDE_TASK_TOKEN` | The task's API trigger token |
    | `TELEGRAM_BOT_TOKEN` | From BotFather |
    | `TELEGRAM_WEBHOOK_SECRET` | Any long random string |
    | `ALLOWED_TELEGRAM_IDS` | Telegram user ids allowed in, comma separated |
@@ -194,13 +203,15 @@ It's hosted on Vercel with a Neon Postgres database (both have free plans), and 
    | `APP_URL` | The deployed address, e.g. `https://pagesmith.vercel.app` |
    | `STEP_SECRET` | Any long random string |
 
-4. **Connect the bot to the app.** With the same values in `.env.local`:
+   To use the Claude API instead of a scheduled task, set `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` in place of the two `CLAUDE_TASK_` settings, and skip step 3.
+
+5. **Connect the bot to the app.** With the same values in `.env.local`:
    ```sh
    npm run bot:setup
    ```
-5. **Try it.** Send `/start` to your bot. If it says Pagesmith is invite-only, add the id it shows to `ALLOWED_TELEGRAM_IDS` and redeploy.
+6. **Try it.** Send `/start` to your bot. If it says Pagesmith is invite-only, add the id it shows to `ALLOWED_TELEGRAM_IDS` and redeploy.
 
-**Local development.** `npm run dev` starts the app at `http://localhost:3000`. Outside Telegram there's no login, so set `DEV_TELEGRAM_ID` in `.env.local` to an allowlisted id to use the form in a normal browser (ignored in production builds). Runs started locally need `APP_URL` to point at the local server, and the PDF still goes out through the bot.
+**Local development.** `npm run dev` starts the app at `http://localhost:3000`. Outside Telegram there's no login, so set `DEV_TELEGRAM_ID` in `.env.local` to an allowlisted id to use the form in a normal browser (ignored in production builds). To do the writing yourself from a local Claude Code session, with `DATABASE_URL` and `TELEGRAM_BOT_TOKEN` in `.env.local`, ask it to follow `agent/INSTRUCTIONS.md`.
 
 ### Check a draft without a model
 
@@ -222,10 +233,12 @@ app/
     ├── runs/                start a one-pager, list runs, retry one
     ├── runs/step/           internal: does one step of a run
     └── telegram/webhook/    messages and button taps sent to the bot
+agent/INSTRUCTIONS.md        what the Claude Code task does on each run
 db/schema.sql                users, profiles, runs
+scripts/agent.ts             the worker's commands: next step, give up
 lib/
 ├── db.ts                    database queries
-├── runs.ts                  background runner: one step per request, PDF to the chat
+├── runs.ts                  starts work (task or API), API step runner, PDF to the chat
 ├── session.ts               who is calling: Telegram login and allowlist
 ├── telegram/
 │   ├── auth.ts              checks Telegram's signed login data
@@ -233,7 +246,8 @@ lib/
 ├── ai/
 │   ├── client.ts            model interface; picks the provider from AI_PROVIDER
 │   └── providers/
-│       └── anthropic.ts     Claude: structured output, refusal fallback
+│       ├── anthropic.ts     Claude API: structured output, refusal fallback
+│       └── handoff.ts       a Claude Code session answering through files
 └── onepager/
     ├── types.ts             offer, intake, content library, draft blocks
     ├── generate.ts          writes and revises drafts

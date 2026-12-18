@@ -1,5 +1,5 @@
 import { requeueRun, upsertUser } from "@/lib/db";
-import { appUrl, triggerStep } from "@/lib/runs";
+import { appUrl, startWork } from "@/lib/runs";
 import { isAllowed } from "@/lib/telegram/auth";
 import { answerCallbackQuery, openAppKeyboard, sendMessage } from "@/lib/telegram/bot";
 
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
       if (!runId || !isAllowed(cb.from.id)) {
         await answerCallbackQuery(cb.id);
       } else if (await requeueRun(runId, cb.from.id)) {
-        await triggerStep(runId);
+        await startWork(runId);
         await answerCallbackQuery(cb.id, "Carrying on from where it stopped");
       } else {
         await answerCallbackQuery(cb.id, "That one is already running or finished");

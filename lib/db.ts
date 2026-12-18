@@ -60,6 +60,7 @@ export interface RunRow {
   state: RunState | null;
   error: string | null;
   lock_until: string | null;
+  claims: number;
   created_at: string;
   updated_at: string;
 }
@@ -88,6 +89,30 @@ export async function claimRun(id: string, lockSeconds: number): Promise<RunRow 
   return rows[0] ? fixId(rows[0]) : null;
 }
 
+/**
+ * Takes the oldest run that is waiting, or was left by a worker that died (its lock ran out).
+ * For the Claude Code worker, which picks up whatever is waiting rather than a given run.
+ */
+export async function claimNextRun(lockSeconds: number): Promise<RunRow | null> {
+  const rows = await q<RunRow>(
+    `update runs set status = 'running', lock_until = now() + make_interval(secs => $1), claims = claims + 1, updated_at = now()
+     where id = (
+       select id from runs
+       where status in ('queued', 'running') and (lock_until is null or lock_until < now())
+       order by created_at limit 1
+       for update skip locked
+     )
+     returning *`,
+    [lockSeconds],
+  );
+  return rows[0] ? fixId(rows[0]) : null;
+}
+
+/** Keeps a run's lock while a worker is still on it. */
+export async function extendLock(id: string, lockSeconds: number): Promise<void> {
+  await q(`update runs set lock_until = now() + make_interval(secs => $2) where id = $1 and status = 'running'`, [id, lockSeconds]);
+}
+
 /** Saves a finished step and releases the lock. */
 export async function saveStep(id: string, state: RunState, status: "running" | "done"): Promise<void> {
   await q(`update runs set state = $2, status = $3, lock_until = null, updated_at = now() where id = $1`, [id, JSON.stringify(state), status]);
@@ -105,7 +130,7 @@ export async function requeueRun(id: string, userId: number): Promise<boolean> {
   const rows = await q(
     `update runs set status = 'queued', error = null, lock_until = null, updated_at = now()
      where id = $1 and telegram_id = $2
-       and (status = 'failed' or (status in ('queued', 'running') and (lock_until is null or lock_until < now()) and updated_at < now() - interval '1 minute'))
+       and (status = 'failed' or ((status = 'queued' and updated_at < now() - interval '15 minutes') or (status = 'running' and lock_until < now())))
      returning id`,
     [id, userId],
   );
@@ -135,7 +160,7 @@ export async function listRuns(userId: number, limit = 10): Promise<RunSummary[]
             intake->>'buyerRole' || ' at ' || (intake->>'buyerCompany') as buyer,
             state->>'next' as step,
             (state->'result'->'review'->>'total')::int as total,
-            (status in ('queued', 'running') and (lock_until is null or lock_until < now()) and updated_at < now() - interval '1 minute') as stalled
+            ((status = 'queued' and updated_at < now() - interval '15 minutes') or (status = 'running' and lock_until < now())) as stalled
      from runs where telegram_id = $1 order by created_at desc limit $2`,
     [userId, limit],
   );

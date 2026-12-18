@@ -1,5 +1,12 @@
 /**
- * Runs one-pagers in the background, one model call per request:
+ * Runs one-pagers in the background, in one of two ways:
+ *
+ * - Claude Code (CLAUDE_TASK_FIRE_URL set): the app fires a Claude Code scheduled task, which
+ *   writes and reviews the page in the cloud on the owner's Claude plan, with no API key. See
+ *   scripts/agent.ts and agent/INSTRUCTIONS.md.
+ * - Claude API (otherwise): one model call per request, as below.
+ *
+ * In API mode:
  *
  *   POST /api/runs        saves the run, then calls the step route
  *   POST /api/runs/step   answers at once, then (after the response) does one step, saves it and
@@ -47,6 +54,35 @@ export async function triggerStep(runId: string): Promise<void> {
   if (res.status !== 202) throw new Error(`Step route answered ${res.status}`);
 }
 
+/**
+ * Starts a Claude Code session from the scheduled task's API trigger.
+ * https://platform.claude.com/docs/en/api/claude-code/routines-fire (experimental: may change)
+ * Returns "later" when the hourly fire limit is used up: the task's own hourly run picks it up.
+ */
+export async function fireTask(): Promise<"started" | "later"> {
+  const url = process.env.CLAUDE_TASK_FIRE_URL;
+  const token = process.env.CLAUDE_TASK_TOKEN;
+  if (!url || !token) throw new Error("CLAUDE_TASK_FIRE_URL and CLAUDE_TASK_TOKEN must both be set");
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: "{}",
+  });
+  if (res.ok) return "started";
+  if (res.status === 429) return "later";
+  const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+  throw new Error(`Claude Code task didn't start (${res.status}${body.error?.message ? `: ${body.error.message}` : ""})`);
+}
+
+export const usesClaudeCode = () => !!process.env.CLAUDE_TASK_FIRE_URL;
+
+/** Gets a waiting run worked on, whichever way this deployment runs them. */
+export async function startWork(runId: string): Promise<"started" | "later"> {
+  if (usesClaudeCode()) return fireTask();
+  await triggerStep(runId);
+  return "started";
+}
+
 export function retryKeyboard(runId: string): Keyboard {
   return { inline_keyboard: [[{ text: "Try again", callback_data: `retry:${runId}` }]] };
 }
@@ -77,7 +113,7 @@ function slug(s: string): string {
 }
 
 /** The finished one-pager, sent to the user's chat. */
-async function deliver(run: RunRow, state: RunState): Promise<void> {
+export async function deliver(run: RunRow, state: RunState): Promise<void> {
   const r = state.result!;
   const { pdf } = await renderPdf(r.draft, { title: `${run.offer.product} for ${run.intake.buyerCompany}`, author: run.offer.seller });
   const who = `${run.intake.buyerRole} at ${run.intake.buyerCompany}`;
