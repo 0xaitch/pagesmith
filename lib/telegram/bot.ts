@@ -53,6 +53,26 @@ export function setWebhook(url: string, secretToken: string) {
   return call("setWebhook", { url, secret_token: secretToken, allowed_updates: ["message", "callback_query"] });
 }
 
+export function setMyDescription(description: string) {
+  return call("setMyDescription", { description });
+}
+
+export function setMyShortDescription(short_description: string) {
+  return call("setMyShortDescription", { short_description });
+}
+
+export function setMyCommands(commands: { command: string; description: string }[]) {
+  return call("setMyCommands", { commands });
+}
+
+/** Sets the bot's own profile picture. Telegram takes a static JPG, uploaded as a new file. */
+export function setMyProfilePhoto(jpg: Buffer) {
+  const form = new FormData();
+  form.set("photo", JSON.stringify({ type: "static", photo: "attach://avatar" }));
+  form.set("avatar", new Blob([new Uint8Array(jpg)], { type: "image/jpeg" }), "avatar.jpg");
+  return call("setMyProfilePhoto", form);
+}
+
 export function setChatMenuButton(appUrl: string) {
   return call("setChatMenuButton", { menu_button: { type: "web_app", text: "Pagesmith", web_app: { url: appUrl } } });
 }

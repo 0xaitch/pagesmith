@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "sample": "tsx scripts/run-sample.ts",
     "db:setup": "tsx scripts/db-setup.ts",
-    "bot:setup": "tsx scripts/bot-setup.ts"
+    "bot:setup": "tsx scripts/bot-setup.ts",
+    "bot:profile": "tsx scripts/bot-profile.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

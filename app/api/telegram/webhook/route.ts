@@ -2,6 +2,7 @@ import { requeueRun, upsertUser } from "@/lib/db";
 import { appUrl, startWork } from "@/lib/runs";
 import { isAllowed } from "@/lib/telegram/auth";
 import { answerCallbackQuery, openAppKeyboard, sendMessage } from "@/lib/telegram/bot";
+import { help, notInvited, openPrompt, welcome } from "@/lib/telegram/copy";
 
 interface From { id: number; first_name: string; username?: string }
 interface Update {
@@ -20,14 +21,14 @@ export async function POST(req: Request) {
   try {
     const m = update.message;
     if (m?.from && m.chat.type === "private") {
+      const text = m.text?.trim() ?? "";
       if (!isAllowed(m.from.id)) {
-        await sendMessage(m.chat.id, `Pagesmith is invite-only for now. To ask for access, send its owner your Telegram id: ${m.from.id}`);
+        await sendMessage(m.chat.id, text.startsWith("/help") ? help() : notInvited(m.from.first_name, m.from.id));
       } else {
         await upsertUser(m.from);
-        const hello = m.text?.startsWith("/start")
-          ? `Hi ${m.from.first_name}. Pagesmith writes a one-pager for one specific buyer, checks it against a 100-point rubric, and sends you the PDF here.\n\nOpen it, add your offer and content library once, then describe the buyer.`
-          : "Open Pagesmith to make a one-pager:";
-        await sendMessage(m.chat.id, hello, openAppKeyboard(appUrl()));
+        if (text.startsWith("/help")) await sendMessage(m.chat.id, help(), openAppKeyboard(appUrl()));
+        else if (text.startsWith("/start")) await sendMessage(m.chat.id, welcome(m.from.first_name), openAppKeyboard(appUrl()));
+        else await sendMessage(m.chat.id, openPrompt(), openAppKeyboard(appUrl()));
       }
     }
 
