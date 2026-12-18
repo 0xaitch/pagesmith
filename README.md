@@ -210,8 +210,14 @@ It's hosted on Vercel with a Neon Postgres database (both have free plans), need
    npm run bot:setup
    ```
 6. **Try it.** Send `/start` to your bot. If it says Pagesmith is invite-only, add the id it shows to `ALLOWED_TELEGRAM_IDS` and redeploy.
+7. **Give the bot its profile** (optional). This sets the description people see before pressing Start, the one-line profile text and the `/start` and `/help` commands, plus the profile picture if you pass a JPG:
+   ```sh
+   npm run bot:profile                  # texts and commands
+   npm run bot:profile -- avatar.jpg    # and the profile picture
+   ```
+   Everything the bot says, including the contact for access requests, is in [`lib/telegram/copy.ts`](lib/telegram/copy.ts). After changing it, rerun `bot:profile` for the profile texts, and redeploy for the chat replies. The logo is [`app/icon.svg`](app/icon.svg); Telegram wants the picture as a JPG, and crops it to a circle.
 
-**Local development.** `npm run dev` starts the app at `http://localhost:3000`. Outside Telegram there's no login, so set `DEV_TELEGRAM_ID` in `.env.local` to an allowlisted id to use the form in a normal browser (ignored in production builds). To do the writing yourself from a local Claude Code session, with `DATABASE_URL` and `TELEGRAM_BOT_TOKEN` in `.env.local`, ask it to follow `agent/INSTRUCTIONS.md`.
+**Local development.** `npm run dev` starts the app at `http://localhost:3000`. Outside Telegram there's no login, so set `DEV_TELEGRAM_ID` in `.env.local` to an allowlisted id to use the form in a normal browser (ignored in production builds). Add `?theme=dark` or `?theme=light` to the address to check either theme. To do the writing yourself from a local Claude Code session, with `DATABASE_URL` and `TELEGRAM_BOT_TOKEN` in `.env.local`, ask it to follow `agent/INSTRUCTIONS.md`.
 
 ### Check a draft without a model
 
@@ -236,13 +242,15 @@ app/
 agent/INSTRUCTIONS.md        what the Claude Code task does on each run
 db/schema.sql                users, profiles, runs
 scripts/agent.ts             the worker's commands: next step, give up
+scripts/bot-profile.ts       the bot's description, commands and picture
 lib/
 ├── db.ts                    database queries
 ├── runs.ts                  starts work (task or API), API step runner, PDF to the chat
 ├── session.ts               who is calling: Telegram login and allowlist
 ├── telegram/
 │   ├── auth.ts              checks Telegram's signed login data
-│   └── bot.ts               Bot API calls: messages, documents, webhook
+│   ├── bot.ts               Bot API calls: messages, documents, webhook, profile
+│   └── copy.ts              everything the bot says
 ├── ai/
 │   ├── client.ts            model interface; picks the provider from AI_PROVIDER
 │   └── providers/
