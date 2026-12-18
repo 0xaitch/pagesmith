@@ -1,4 +1,4 @@
-# One-pager
+# Pagesmith
 
 Builds sales one-pagers tailored to the reader, and reviews each draft before it reaches a buyer.
 
