@@ -1,0 +1,70 @@
+/* Telegram passes its theme as CSS variables; the fallbacks are for a browser during development. */
+:root {
+  --bg: var(--tg-theme-bg-color, #ffffff);
+  --text: var(--tg-theme-text-color, #111827);
+  --hint: var(--tg-theme-hint-color, #6b7280);
+  --link: var(--tg-theme-link-color, #1d4ed8);
+  --button: var(--tg-theme-button-color, #1d4ed8);
+  --button-text: var(--tg-theme-button-text-color, #ffffff);
+  --section: var(--tg-theme-section-bg-color, #ffffff);
+  --secondary: var(--tg-theme-secondary-bg-color, #f3f4f6);
+  --danger: var(--tg-theme-destructive-text-color, #dc2626);
+  --radius: 12px;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--secondary); color: var(--text); }
+body { font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+
+main { max-width: 640px; margin: 0 auto; padding: 12px 12px 96px; }
+
+.tabs { display: flex; gap: 4px; padding: 4px; background: var(--section); border-radius: var(--radius); margin-bottom: 12px; position: sticky; top: 8px; z-index: 2; box-shadow: 0 1px 2px rgb(0 0 0 / 6%); }
+.tabs button { flex: 1; border: 0; background: transparent; color: var(--hint); padding: 9px 6px; border-radius: 9px; font: inherit; font-weight: 600; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--button); color: var(--button-text); }
+
+.card { background: var(--section); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--hint); margin: 0 0 10px; font-weight: 600; }
+.card p.note { color: var(--hint); font-size: 13px; margin: -4px 0 12px; }
+
+label { display: block; margin-bottom: 12px; }
+label > span { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+label > span em { font-style: normal; font-weight: 400; color: var(--hint); }
+input, textarea, select {
+  width: 100%; font: inherit; color: var(--text); background: var(--secondary);
+  border: 1px solid transparent; border-radius: 9px; padding: 9px 10px; outline: none;
+}
+input:focus, textarea:focus, select:focus { border-color: var(--button); }
+textarea { resize: vertical; min-height: 64px; }
+input[type="color"] { padding: 2px; height: 40px; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 10px; padding: 11px 14px; font: inherit; font-weight: 600; cursor: pointer; background: var(--button); color: var(--button-text); }
+.btn.secondary { background: var(--secondary); color: var(--link); }
+.btn.small { padding: 6px 10px; font-size: 13px; }
+.btn.danger { background: transparent; color: var(--danger); padding: 6px 8px; }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.block { width: 100%; }
+
+.item { border: 1px solid var(--secondary); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+.item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.tag { font-size: 12px; font-weight: 600; color: var(--hint); }
+
+.run { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--secondary); }
+.run:last-child { border-bottom: 0; }
+.run .who { font-weight: 600; }
+.run .meta { font-size: 13px; color: var(--hint); }
+.run .grow { flex: 1; min-width: 0; }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--hint); }
+.dot.running, .dot.queued { background: #f59e0b; animation: pulse 1.2s ease-in-out infinite; }
+.dot.done { background: #16a34a; }
+.dot.failed { background: var(--danger); }
+@keyframes pulse { 50% { opacity: .35; } }
+
+.banner { padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 14px; }
+.banner.error { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+.banner.ok { background: color-mix(in srgb, #16a34a 12%, transparent); color: #15803d; }
+
+.center { text-align: center; padding: 48px 16px; color: var(--hint); }
+.center h1 { color: var(--text); font-size: 20px; }
+.footer-bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); box-shadow: 0 -1px 0 rgb(0 0 0 / 8%); }
+.footer-bar .btn { max-width: 616px; margin: 0 auto; display: flex; width: 100%; }

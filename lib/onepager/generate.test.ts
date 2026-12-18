@@ -6,7 +6,7 @@ import { anthropicLLM, DEFAULT_MODEL, ModelStopError } from "@/lib/ai/providers/
 import { generated, intake, library, offer } from "./fixtures";
 import { GENERATE_SYSTEM, generatePrompt, toDraft } from "./generate";
 import { JUDGED_IDS } from "./judge";
-import { makeOnePager } from "./pipeline";
+import { advance, makeOnePager, startState, stepLabel, type RunState } from "./pipeline";
 
 /* A fake model: drafts come from a queue, judge scores from another. */
 type Scores = Partial<Record<string, number>>;
@@ -159,5 +159,57 @@ describe("picking a model", () => {
     expect(getLLM()).not.toBeNull();
     process.env.AI_PROVIDER = "other";
     expect(() => getLLM()).toThrow(/no adapter/);
+  });
+});
+
+describe("running one step at a time", () => {
+  /** Runs a whole job one step per "request", saving the state as JSON in between. */
+  async function stepThrough(llm: LLMClient, calls: { kind: string }[]) {
+    let saved = JSON.stringify(startState());
+    const perStep: number[] = [];
+    const labels: string[] = [];
+    for (let i = 0; i < 30; i++) {
+      const s = JSON.parse(saved) as RunState;
+      if (s.next === "done") return { state: s, perStep, labels };
+      labels.push(stepLabel(s));
+      const before = calls.length;
+      saved = JSON.stringify(await advance(s, { offer, intake, library, llm }));
+      perStep.push(calls.length - before);
+    }
+    throw new Error("never finished");
+  }
+
+  it("makes one model call per step and survives being saved between steps", async () => {
+    const m = fakeModel([generated(), generated()], [{ A1: 0, E1: 0, B1: 1 }, {}]);
+    const { state, perStep, labels } = await stepThrough(m.llm, m.calls);
+    expect(perStep.every((n) => n === 1)).toBe(true);
+    expect(m.kinds()).toEqual(["generate", "skim", "judge", "revise", "skim", "judge"]);
+    expect(labels[0]).toBe("Writing the draft");
+    expect(labels[3]).toBe("Revising (round 1)");
+    expect(state.result?.status).toBe("ship");
+    expect(state.steps.map((s) => s.kind)).toEqual(["generate", "revise"]);
+  });
+
+  it("gives the same result as running it all at once", async () => {
+    const a = fakeModel([generated(), generated(), generated()], [{ A1: 0, E1: 0, B1: 1 }, { A1: 0, E1: 0 }, { A1: 0, E1: 0 }]);
+    const b = fakeModel([generated(), generated(), generated()], [{ A1: 0, E1: 0, B1: 1 }, { A1: 0, E1: 0 }, { A1: 0, E1: 0 }]);
+    const whole = await makeOnePager({ offer, intake, library, llm: a.llm });
+    const { state } = await stepThrough(b.llm, b.calls);
+    expect(state.result?.status).toBe(whole.status);
+    expect(state.result?.review.total).toBe(whole.review.total);
+    expect(b.kinds()).toEqual(a.kinds());
+  });
+
+  it("carries on from the saved state after a step fails", async () => {
+    const m = fakeModel([generated()], [{}]);
+    const broken: LLMClient = { ...m.llm, async generateObject() { throw new Error("network down"); } };
+    let s = await advance(startState(), { offer, intake, library, llm: m.llm }); // generate
+    s = await advance(s, { offer, intake, library, llm: m.llm }); // skim
+    const saved = JSON.stringify(s);
+    await expect(advance(s, { offer, intake, library, llm: broken })).rejects.toThrow("network down");
+    const resumed = await advance(JSON.parse(saved), { offer, intake, library, llm: m.llm }); // judge, retried
+    expect(resumed.next).toBe("done");
+    expect(resumed.result?.status).toBe("ship");
+    expect(m.kinds()).toEqual(["generate", "skim", "judge"]);
   });
 });

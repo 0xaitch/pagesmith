@@ -103,10 +103,17 @@ Score these criteria: ${JUDGED_IDS.join(", ")}. Then decide G3.`;
 
 /* ---------------- running it ---------------- */
 
-export async function judge(llm: LLMClient, d: Draft, intake: Intake): Promise<{ gate: GateResult; scores: CriterionResult[]; skim: SkimResult }> {
-  const skim = await llm.generateObject({ system: SKIM_SYSTEM, prompt: skimText(d), schema: SkimResult, maxTokens: 8000 });
+export interface Judged { gate: GateResult; scores: CriterionResult[]; skim: SkimResult }
+
+/** Call 1: the blind skim. */
+export function skim(llm: LLMClient, d: Draft): Promise<SkimResult> {
   // Limits include the model's thinking, so they sit well above the size of the answer itself.
-  const out = await llm.generateObject({ system: JUDGE_SYSTEM, prompt: judgePrompt(d, intake, skim), schema: JudgeResult, maxTokens: 16000 });
+  return llm.generateObject({ system: SKIM_SYSTEM, prompt: skimText(d), schema: SkimResult, maxTokens: 8000 });
+}
+
+/** Call 2: the judge, given the skim from call 1. */
+export async function judgeWithSkim(llm: LLMClient, d: Draft, intake: Intake, sk: SkimResult): Promise<Judged> {
+  const out = await llm.generateObject({ system: JUDGE_SYSTEM, prompt: judgePrompt(d, intake, sk), schema: JudgeResult, maxTokens: 16000 });
 
   const byId = new Map(out.scores.map((s) => [s.id, s]));
   const scores = JUDGED_IDS.map((id): CriterionResult => {
@@ -115,5 +122,10 @@ export async function judge(llm: LLMClient, d: Draft, intake: Intake): Promise<{
     const score = Math.max(0, Math.min(2, Math.round(s.score))) as Score;
     return { id, score, reason: `${s.reason} Evidence: ${s.evidence}`, fix: score < 2 && s.fix ? s.fix : undefined, source: "judge" };
   });
-  return { gate: { id: "G3", pass: out.g3.pass, reason: out.g3.reason }, scores, skim };
+  return { gate: { id: "G3", pass: out.g3.pass, reason: out.g3.reason }, scores, skim: sk };
+}
+
+/** Both calls in a row. */
+export async function judge(llm: LLMClient, d: Draft, intake: Intake): Promise<Judged> {
+  return judgeWithSkim(llm, d, intake, await skim(llm, d));
 }

@@ -4,7 +4,7 @@
 
 When a buyer asks for a one-pager, they usually get a generic brochure, skim it for five seconds and move on. Pagesmith starts from the reader instead: who they are, what hurts, what they'll object to, and what the page has to do for them. It then refuses to let a draft through until it would hold up in front of that reader.
 
-> **Status:** early. The generator, the review (rubric, code checks and model judge), the PDF renderer and the Claude connection are built and tested against a fake model. It hasn't had a real run yet. See [Roadmap](#roadmap).
+> **Status:** early. The generator, the review (rubric, code checks and model judge), the PDF renderer, the Claude connection and a Telegram mini app are built and tested against a fake model. It hasn't had a real run or been deployed yet. See [Roadmap](#roadmap).
 
 ## How it works
 
@@ -43,6 +43,37 @@ flowchart LR
 You get back the final draft, its score and reasons, and every draft and review along the way. The renderer turns the final draft into a PDF.
 
 **The PDF.** The layout is worked out once and used both to measure the page for the review and to draw it, so what gets scored is what gets printed. Rows run top, middle, bottom; within a row, full-width blocks come first, then left and right side by side. On a one-page layout the bottom row, with the call to action, sits just above the footer. It uses PDF's built-in Helvetica for now, which covers Western European text only, and comparison pages print as lists rather than tables.
+
+## Use it from Telegram
+
+Pagesmith runs as a Telegram mini app. Open the bot, tap **Open Pagesmith**, and a form opens inside Telegram:
+
+- **Offer & library:** your offer and content library, entered once and reused for every one-pager.
+- **New one-pager:** who's reading it and what they care about. Tap **Make the one-pager**.
+- **Runs:** each one-pager's progress. A run that stopped can carry on from its last step.
+
+A few minutes later the bot sends the PDF to your chat, with its score.
+
+**Login.** Telegram tells the app who opened it, signed with the bot's key; the server checks the signature on every request. There are no passwords. Only Telegram accounts on the allowlist (`ALLOWED_TELEGRAM_IDS`) get in; anyone else who messages the bot is told their Telegram id, to send to you if they should have access.
+
+**Running in the background.** Making a one-pager takes 3 to 18 model calls, longer than a hosted request may last. So each request makes one call (write, skim, judge or revise), saves the run's progress to the database and starts the request for the next step. If a step fails, the bot says why and offers **Try again**, which carries on from the last saved step without repeating paid calls.
+
+```mermaid
+sequenceDiagram
+    participant U as You (Telegram)
+    participant A as Mini app
+    participant S as Server
+    participant DB as Database
+    U->>A: Make the one-pager
+    A->>S: POST /api/runs
+    S->>DB: save run
+    S-->>U: "On it"
+    loop one model call per request
+        S->>S: POST /api/runs/step
+        S->>DB: load progress, do one step, save
+    end
+    S-->>U: PDF and score
+```
 
 ## The rubric
 
@@ -140,6 +171,37 @@ writeFileSync("one-pager.pdf", pdf);
 
 Rendering needs no model and costs nothing.
 
+### Run the Telegram app
+
+It's hosted on Vercel with a Neon Postgres database (both have free plans), and needs a Telegram bot. Telegram only opens mini apps from a public `https` address, so it has to be deployed to be used from Telegram.
+
+1. **Create the bot.** In Telegram, message [@BotFather](https://t.me/BotFather), send `/newbot` and follow the steps. Keep the token it gives you secret.
+2. **Create the database.** Make a project on [Neon](https://neon.tech), copy its connection string, then create the tables:
+   ```sh
+   cp .env.example .env.local   # fill in DATABASE_URL
+   npm run db:setup
+   ```
+3. **Deploy.** Import the repo into [Vercel](https://vercel.com) and add the settings from [`.env.example`](.env.example) under *Project Settings → Environment Variables*:
+
+   | Setting | What it is |
+   |---|---|
+   | `AI_PROVIDER` | `anthropic` |
+   | `ANTHROPIC_API_KEY` | Your Claude API key |
+   | `TELEGRAM_BOT_TOKEN` | From BotFather |
+   | `TELEGRAM_WEBHOOK_SECRET` | Any long random string |
+   | `ALLOWED_TELEGRAM_IDS` | Telegram user ids allowed in, comma separated |
+   | `DATABASE_URL` | Neon connection string |
+   | `APP_URL` | The deployed address, e.g. `https://pagesmith.vercel.app` |
+   | `STEP_SECRET` | Any long random string |
+
+4. **Connect the bot to the app.** With the same values in `.env.local`:
+   ```sh
+   npm run bot:setup
+   ```
+5. **Try it.** Send `/start` to your bot. If it says Pagesmith is invite-only, add the id it shows to `ALLOWED_TELEGRAM_IDS` and redeploy.
+
+**Local development.** `npm run dev` starts the app at `http://localhost:3000`. Outside Telegram there's no login, so set `DEV_TELEGRAM_ID` in `.env.local` to an allowlisted id to use the form in a normal browser (ignored in production builds). Runs started locally need `APP_URL` to point at the local server, and the PDF still goes out through the bot.
+
 ### Check a draft without a model
 
 ```ts
@@ -153,7 +215,21 @@ const { gates, scores } = autoChecks(draft, intake, library);
 ## Project layout
 
 ```
+app/
+├── page.tsx                 the mini app: offer & library, buyer form, runs
+└── api/
+    ├── profile/             load and save your offer and library
+    ├── runs/                start a one-pager, list runs, retry one
+    ├── runs/step/           internal: does one step of a run
+    └── telegram/webhook/    messages and button taps sent to the bot
+db/schema.sql                users, profiles, runs
 lib/
+├── db.ts                    database queries
+├── runs.ts                  background runner: one step per request, PDF to the chat
+├── session.ts               who is calling: Telegram login and allowlist
+├── telegram/
+│   ├── auth.ts              checks Telegram's signed login data
+│   └── bot.ts               Bot API calls: messages, documents, webhook
 ├── ai/
 │   ├── client.ts            model interface; picks the provider from AI_PROVIDER
 │   └── providers/
@@ -165,7 +241,7 @@ lib/
     ├── checks.ts            code checks: no model needed
     ├── judge.ts             blind-skim and judge prompts
     ├── review.ts            code checks, then the judge, then the decision
-    ├── pipeline.ts          the full loop: write, review, revise, retry
+    ├── pipeline.ts          the loop as resumable steps: write, skim, judge, revise
     ├── render.ts            lays out and measures the page, draws the PDF
     ├── fixtures.ts          sample inputs used by the tests
     └── *.test.ts
@@ -177,7 +253,8 @@ lib/
 - [x] Claude adapter
 - [x] Draft generator and the write–review–revise loop
 - [ ] First real run, and tuning the prompts from what it produces
-- [ ] A way to enter the offer, intake and library without writing code
+- [x] Telegram mini app: login, allowlist, saved offer and library, PDF to the chat
+- [ ] Deploy to Vercel and Neon
 - [x] PDF renderer, with real page count and white space feeding the review
 - [ ] A nicer embedded font, and proper tables for comparison pages
 - [ ] Calibration: compare judge scores with human scores on 10–20 real one-pagers

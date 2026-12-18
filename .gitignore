@@ -3,4 +3,8 @@ coverage/
 *.log
 .env*
 !.env.example
-runs/
+/runs/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.vercel
