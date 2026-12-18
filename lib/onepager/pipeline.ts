@@ -8,6 +8,7 @@
  */
 import type { LLMClient } from "@/lib/ai/client";
 import { generateDraft, reviseDraft } from "./generate";
+import { withMeasurements } from "./render";
 import { reviewOnePager } from "./review";
 import { THRESHOLDS, type Review } from "./rubric";
 import type { Draft, Intake, LibraryItem, Offer } from "./types";
@@ -52,12 +53,12 @@ export async function makeOnePager(o: MakeOptions): Promise<Result> {
   let avoid: string[] = [];
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    let draft = await generateDraft(llm, offer, intake, library, avoid);
+    let draft = withMeasurements(await generateDraft(llm, offer, intake, library, avoid));
     let review = await reviewOnePager(draft, intake, library, llm);
     record({ kind: "generate", attempt, draft, review });
 
     for (let n = 0; review.decision === "revise" && n < maxRevisions; n++) {
-      draft = await reviseDraft(llm, offer, intake, library, draft, review);
+      draft = withMeasurements(await reviseDraft(llm, offer, intake, library, draft, review));
       review = await reviewOnePager(draft, intake, library, llm);
       record({ kind: "revise", attempt, draft, review });
     }

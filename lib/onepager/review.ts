@@ -1,11 +1,13 @@
 /**
- * Reviews a one-pager draft: auto checks first, then (only if every auto gate passes) the judge.
+ * Reviews a one-pager draft: lays it out to measure it, runs the auto checks, then (only if every
+ * auto gate passes) the judge.
  * Hybrid criteria keep the lower of the two scores. The result says ship, revise (with the
  * criteria to fix) or regenerate.
  */
 import type { LLMClient } from "@/lib/ai/client";
 import { autoChecks } from "./checks";
 import { judge } from "./judge";
+import { withMeasurements } from "./render";
 import { CRITERIA, decide, RUBRIC_VERSION, type CriterionResult, type GateResult, type Review } from "./rubric";
 import type { Draft, Intake, LibraryItem } from "./types";
 
@@ -21,7 +23,9 @@ function merge(auto: CriterionResult[], judged: CriterionResult[]): CriterionRes
   });
 }
 
-export async function reviewOnePager(d: Draft, intake: Intake, lib: LibraryItem[], llm: LLMClient): Promise<Review & { skim?: unknown }> {
+export async function reviewOnePager(draft: Draft, intake: Intake, lib: LibraryItem[], llm: LLMClient): Promise<Review & { skim?: unknown }> {
+  // Page count and white space come from the real layout unless the caller already measured them.
+  const d = draft.render?.pageCount != null ? draft : withMeasurements(draft);
   const auto = autoChecks(d, intake, lib);
 
   // A failed auto gate means regenerate; no point paying for a judge call.

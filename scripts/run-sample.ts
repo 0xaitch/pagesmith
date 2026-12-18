@@ -1,7 +1,7 @@
 /**
  * A real run: makes one one-pager from the sample inputs in lib/onepager/fixtures.ts with Claude,
- * printing each step as it's reviewed, then the final page and its score. The full result
- * (every draft and review) is saved to runs/ as JSON.
+ * printing each step as it's reviewed, then the final page and its score. The final page is saved
+ * to runs/ as a PDF, and the full result (every draft and review) beside it as JSON.
  *
  * Costs real money: 3 model calls if the first draft ships, up to 18 in the worst case.
  *
@@ -14,6 +14,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { anthropicLLM, DEFAULT_MODEL, ModelStopError } from "@/lib/ai/providers/anthropic";
 import { intake, library, offer } from "@/lib/onepager/fixtures";
 import { makeOnePager, type Step } from "@/lib/onepager/pipeline";
+import { renderPdf } from "@/lib/onepager/render";
 import { CRITERIA } from "@/lib/onepager/rubric";
 import type { Draft } from "@/lib/onepager/types";
 
@@ -59,9 +60,12 @@ async function main() {
 
   const dir = path.join(process.cwd(), "runs");
   mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `sample_${stamp()}.json`);
-  writeFileSync(file, JSON.stringify({ model, offer, intake, library, ...result }, null, 2));
-  console.log(`\nEvery draft and review: ${file}`);
+  const base = path.join(dir, `sample_${stamp()}`);
+  writeFileSync(`${base}.json`, JSON.stringify({ model, offer, intake, library, ...result }, null, 2));
+  const { pdf, layout } = await renderPdf(result.draft, { author: offer.seller });
+  writeFileSync(`${base}.pdf`, pdf);
+  console.log(`\nThe page (${layout.pageCount} page${layout.pageCount > 1 ? "s" : ""}, ${Math.round(layout.whitespaceRatio * 100)}% white space): ${base}.pdf`);
+  console.log(`Every draft and review: ${base}.json`);
 }
 
 main().catch((err) => {

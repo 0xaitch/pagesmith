@@ -4,7 +4,7 @@
 
 When a buyer asks for a one-pager, they usually get a generic brochure, skim it for five seconds and move on. Pagesmith starts from the reader instead: who they are, what hurts, what they'll object to, and what the page has to do for them. It then refuses to let a draft through until it would hold up in front of that reader.
 
-> **Status:** early. The generator, the review (rubric, code checks and model judge) and the Claude connection are built and tested against a fake model. It hasn't had a real run yet, and there's no renderer: a finished one-pager is structured data, not yet a PDF or page. See [Roadmap](#roadmap).
+> **Status:** early. The generator, the review (rubric, code checks and model judge), the PDF renderer and the Claude connection are built and tested against a fake model. It hasn't had a real run yet. See [Roadmap](#roadmap).
 
 ## How it works
 
@@ -35,12 +35,14 @@ flowchart LR
 **Steps**
 
 1. **Write.** Claude writes the whole page as blocks: what each says, where it sits, its type size and colours, and which library items it cites. Its instructions are built from the same rubric the review uses. The buyer's details are taken from the intake, never from the model.
-2. **Check.** Free code checks run first. A draft that fails a gate (an unsourced number, an invented quote, two asks) is discarded without paying for a review, and the next attempt is told why.
+2. **Check.** The draft is laid out on an A4 page and measured: how many pages it needs and how much of the page is empty. Then free code checks run. A draft that fails a gate (an unsourced number, an invented quote, two asks) is discarded without paying for a review, and the next attempt is told why.
 3. **Skim.** A separate Claude call sees only the headline, the key number and the call to action, and says what it thinks is offered, to whom, and what to do next.
 4. **Judge.** Claude scores the rest against the rubric, quoting the text behind every score and suggesting one fix for each weak point.
 5. **Decide.** 80 or more ships. 65 to 79 goes back with only the weak criteria and their fixes, up to 2 times. Under 65 starts over. After 2 attempts, the best draft is returned, marked as not shipped.
 
-You get back the final draft, its score and reasons, and every draft and review along the way.
+You get back the final draft, its score and reasons, and every draft and review along the way. The renderer turns the final draft into a PDF.
+
+**The PDF.** The layout is worked out once and used both to measure the page for the review and to draw it, so what gets scored is what gets printed. Rows run top, middle, bottom; within a row, full-width blocks come first, then left and right side by side. On a one-page layout the bottom row, with the call to action, sits just above the footer. It uses PDF's built-in Helvetica for now, which covers Western European text only, and comparison pages print as lists rather than tables.
 
 ## The rubric
 
@@ -102,7 +104,7 @@ If Claude declines a request, it is retried automatically on a fallback model in
 npm run sample
 ```
 
-Makes one one-pager for a fictional buyer from the sample inputs in [`lib/onepager/fixtures.ts`](lib/onepager/fixtures.ts). It prints each draft's score and what fell short as it goes, then the final page block by block, and saves every draft and review to `runs/` as JSON. It uses Claude directly, so `AI_PROVIDER` isn't needed, but credentials are, and it costs real model calls (see Cost below).
+Makes one one-pager for a fictional buyer from the sample inputs in [`lib/onepager/fixtures.ts`](lib/onepager/fixtures.ts). It prints each draft's score and what fell short as it goes, then the final page block by block. It saves the page to `runs/` as a PDF, with every draft and review beside it as JSON. It uses Claude directly, so `AI_PROVIDER` isn't needed, but credentials are, and it costs real model calls (see Cost below).
 
 ### Make a one-pager
 
@@ -124,6 +126,19 @@ const result = await makeOnePager({
 See [`lib/onepager/fixtures.ts`](lib/onepager/fixtures.ts) for a complete sample offer, intake and library.
 
 **Cost:** a draft that passes first time takes 3 model calls (write, skim, judge). Each revision adds 3. The worst case, 2 attempts with 2 revisions each, is 18.
+
+### Turn a draft into a PDF
+
+```ts
+import { writeFileSync } from "node:fs";
+import { renderPdf } from "./lib/onepager/render";
+
+const { pdf, layout } = await renderPdf(result.draft);
+writeFileSync("one-pager.pdf", pdf);
+// layout.pageCount, layout.whitespaceRatio
+```
+
+Rendering needs no model and costs nothing.
 
 ### Check a draft without a model
 
@@ -151,6 +166,7 @@ lib/
     ├── judge.ts             blind-skim and judge prompts
     ├── review.ts            code checks, then the judge, then the decision
     ├── pipeline.ts          the full loop: write, review, revise, retry
+    ├── render.ts            lays out and measures the page, draws the PDF
     ├── fixtures.ts          sample inputs used by the tests
     └── *.test.ts
 ```
@@ -162,6 +178,7 @@ lib/
 - [x] Draft generator and the write–review–revise loop
 - [ ] First real run, and tuning the prompts from what it produces
 - [ ] A way to enter the offer, intake and library without writing code
-- [ ] Renderer: blocks to PDF and a shareable page, measuring page count and white space
+- [x] PDF renderer, with real page count and white space feeding the review
+- [ ] A nicer embedded font, and proper tables for comparison pages
 - [ ] Calibration: compare judge scores with human scores on 10–20 real one-pagers
 - [ ] Variants: one deal, a page for each person on the buying committee
