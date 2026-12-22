@@ -6,7 +6,8 @@
  */
 import { readFileSync } from "node:fs";
 import { setMyCommands, setMyDescription, setMyProfilePhoto, setMyShortDescription } from "../lib/telegram/bot";
-import { COMMANDS, DESCRIPTION, SHORT_DESCRIPTION } from "../lib/telegram/copy";
+import { isOpen } from "../lib/telegram/auth";
+import { COMMANDS, description, SHORT_DESCRIPTION } from "../lib/telegram/copy";
 
 try { process.loadEnvFile(".env.local"); } catch { /* use the shell's environment */ }
 if (!process.env.TELEGRAM_BOT_TOKEN) {
@@ -14,7 +15,8 @@ if (!process.env.TELEGRAM_BOT_TOKEN) {
   process.exit(1);
 }
 
-await setMyDescription(DESCRIPTION);
+// Matches the access setting: set OPEN_ACCESS=true in .env.local when Pagesmith is open to everyone.
+await setMyDescription(description(isOpen()));
 await setMyShortDescription(SHORT_DESCRIPTION);
 await setMyCommands(COMMANDS);
 console.log("Description, short description and commands set.");

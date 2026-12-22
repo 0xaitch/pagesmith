@@ -1,16 +1,19 @@
 /** Everything the bot says, in one place. Keep it short and human. */
 
 export const OWNER = "@thisisaitchkay";
+/** The bot's username, for "Log in with Telegram" and t.me links. */
+export const BOT_USERNAME = "thepagesmithbot";
+export const WEBSITE = "pagesmithonepager.vercel.app";
 
 /** Shown on the bot's profile, under its name (max 120 characters). */
 export const SHORT_DESCRIPTION = "Sales one-pagers written for one buyer, checked claim by claim, and sent to you as a PDF.";
 
 /** Shown in an empty chat before someone taps Start (max 512 characters). */
-export const DESCRIPTION = `Hey, I'm Pagesmith.
+export const description = (open: boolean) => `Hey, I'm Pagesmith.
 
 Tell me who you're selling to and what they care about. I'll write a one-pager just for them, back every claim with your own sources, score it against a 100-point rubric, and send you the PDF right here.
 
-It's invite-only for now. Want in? Message ${OWNER}.`;
+${open ? `Free to use, here or at ${WEBSITE}. Questions or feedback? Message ${OWNER}.` : `It's invite-only for now. Want in? Message ${OWNER}.`}`;
 
 export const COMMANDS = [
   { command: "start", description: "Open Pagesmith" },

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BOT_USERNAME, OWNER } from "@/lib/telegram/copy";
 
 /* ---------------- Telegram bridge ---------------- */
 
@@ -23,7 +24,7 @@ interface TelegramWebApp {
   HapticFeedback?: { notificationOccurred(t: "success" | "error" | "warning"): void; selectionChanged(): void };
 }
 declare global {
-  interface Window { Telegram?: { WebApp?: TelegramWebApp } }
+  interface Window { Telegram?: { WebApp?: TelegramWebApp }; onTelegramAuth?: (user: Record<string, unknown>) => void }
 }
 
 function waitForTelegram(): Promise<TelegramWebApp | null> {
@@ -89,6 +90,8 @@ export default function Home() {
   const tgRef = useRef<TelegramWebApp | null>(null);
   const [name, setName] = useState("");
   const [fatal, setFatal] = useState<string | null>(null);
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [loadKey, setLoadKey] = useState(0);
   const [tab, setTab] = useState<Tab>("new");
   const [offer, setOffer] = useState<Offer>({ seller: "", product: "", summary: "", brandColor: "#6b4dff" });
   const [library, setLibrary] = useState<LibraryItem[]>([]);
@@ -147,9 +150,17 @@ export default function Home() {
         setLibrary(p.library ?? []);
         if (!p.offer || !p.library?.length) setTab("library");
       })
-      .catch((e: Error & { status?: number }) => setFatal(e.status === 401 && !auth ? "Open Pagesmith from its Telegram bot to sign in." : e.message));
+      .catch((e: Error & { status?: number }) => {
+        if (e.status === 401 && !auth) setNeedsLogin(true); // on the website, not signed in yet
+        else setFatal(e.message);
+      });
     api("/api/runs").then((r) => setRuns(r.runs)).catch(() => {});
-  }, [auth, api]);
+  }, [auth, api, loadKey]);
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    setName(""); setRuns([]); setLibrary([]); setNeedsLogin(true);
+  }
 
   const active = runs.some((r) => (r.status === "queued" || r.status === "running") && !r.stalled);
   useEffect(() => {
@@ -200,7 +211,7 @@ export default function Home() {
   }
   const updateItem = (id: string, patch: Partial<LibraryItem>) => setLibrary(library.map((i) => (i.id === id ? { ...i, ...patch } : i)));
 
-  const intakeReady = !!(intake.buyerCompany && intake.buyerRole && intake.industry && intake.pain);
+  const intakeReady = !!(intake.buyerCompany.trim() && intake.buyerRole.trim() && intake.pain.trim());
   const offerReady = !!(offer.seller && offer.product && offer.summary && library.length > 0 && library.every((i) => i.text && i.source));
 
   /* ---- Telegram's own bottom button, when inside Telegram ---- */
@@ -245,6 +256,9 @@ export default function Home() {
       </div></main>
     );
   }
+  if (needsLogin) {
+    return <Login onDone={() => { setNeedsLogin(false); setLoadKey((k) => k + 1); }} />;
+  }
   if (auth === undefined || !name) {
     return (
       <main className="app">
@@ -266,6 +280,7 @@ export default function Home() {
           <h1>Pagesmith</h1>
           <p>{greeting()}, {name}. Who are we writing for?</p>
         </div>
+        {!auth && <button className="btn ghost" style={{ marginLeft: "auto" }} onClick={logout}>Log out</button>}
       </header>
 
       <nav className="segmented" role="tablist">
@@ -279,42 +294,17 @@ export default function Home() {
       {tab === "new" && (
         <>
           <section className="section">
-            <div className="section-head"><h2>The reader</h2></div>
+            <div className="section-head"><h2>Who's it for</h2></div>
             <div className="card">
               <div className="row">
                 <Field label="Company"><input className="input" value={intake.buyerCompany} onChange={setI("buyerCompany")} placeholder="Northwind Bank" /></Field>
                 <Field label="Their role"><input className="input" value={intake.buyerRole} onChange={setI("buyerRole")} placeholder="CFO" /></Field>
               </div>
-              <div className="row">
-                <Field label="Industry"><input className="input" value={intake.industry} onChange={setI("industry")} placeholder="Fintech" /></Field>
-                <Field label="Size" optional><input className="input" value={intake.size} onChange={setI("size")} placeholder="200–500" /></Field>
-              </div>
-            </div>
-          </section>
-
-          <section className="section">
-            <div className="section-head"><h2>What it's for</h2></div>
-            <div className="choices" role="radiogroup">
-              {JOBS.map((j) => (
-                <button key={j.value} className="choice" role="radio" aria-checked={intake.job === j.value} onClick={() => { tick(); setIntake({ ...intake, job: j.value }); }}>
-                  <span className="glyph">{j.icon}</span>
-                  <span><b>{j.label}</b><small>{j.hint}</small></span>
-                  <span className="radio" />
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section className="section">
-            <div className="section-head"><h2>What they care about</h2></div>
-            <div className="card">
               <Field label="Their main problem">
                 <textarea className="textarea" value={intake.pain} onChange={setI("pain")} placeholder="Audit prep eats six weeks every quarter" />
               </Field>
-              <Field label="The next step you want" optional>
-                <input className="input" value={intake.nextStep} onChange={setI("nextStep")} placeholder="30-min call with their controller, week of Jan 12" />
-              </Field>
             </div>
+            <p className="lead" style={{ margin: "10px 4px 0" }}>That's all it needs. Everything else is optional.</p>
           </section>
 
           <section className="section">
@@ -324,9 +314,23 @@ export default function Home() {
             </button>
             {more && (
               <div className="card" style={{ marginTop: 10, animation: "rise .2s ease both" }}>
-                <Field label="In their own words" optional><input className="input" value={intake.painQuote} onChange={setI("painQuote")} placeholder="“We lose a month every quarter to screenshots”" /></Field>
+                <Field label="Type of page" hint={JOBS.find((j) => j.value === intake.job)?.hint.toLowerCase()}>
+                  <div className="chips">
+                    {JOBS.map((j) => (
+                      <button key={j.value} type="button" className="chip" aria-pressed={intake.job === j.value} onClick={(e) => { e.preventDefault(); tick(); setIntake({ ...intake, job: j.value }); }}>
+                        {j.icon}{j.label}
+                      </button>
+                    ))}
+                  </div>
+                </Field>
+                <div className="row">
+                  <Field label="Industry" optional><input className="input" value={intake.industry} onChange={setI("industry")} placeholder="Fintech" /></Field>
+                  <Field label="Size" optional><input className="input" value={intake.size} onChange={setI("size")} placeholder="200–500" /></Field>
+                </div>
+                <Field label="The next step you want" optional><input className="input" value={intake.nextStep} onChange={setI("nextStep")} placeholder="30-min call with their controller, week of Jan 12" /></Field>
                 <Field label="What they'll push back on" optional><input className="input" value={intake.objection} onChange={setI("objection")} placeholder="Too expensive" /></Field>
                 <Field label="Why now" optional><input className="input" value={intake.trigger} onChange={setI("trigger")} placeholder="SOC 2 renewal in March" /></Field>
+                <Field label="In their own words" optional><input className="input" value={intake.painQuote} onChange={setI("painQuote")} placeholder="“We lose a month every quarter to screenshots”" /></Field>
                 <Field label="Alternatives they're weighing" optional hint="comma separated"><input className="input" value={intake.competitors} onChange={setI("competitors")} placeholder="Vanta, spreadsheets" /></Field>
               </div>
             )}
@@ -421,6 +425,9 @@ export default function Home() {
                     {STAGES.map((s, n) => <span key={s} className={`step ${n < stage ? "done" : n === stage ? "now" : ""}`}>{s}</span>)}
                   </div>
                 )}
+                {r.status === "done" && !auth && (
+                  <div className="run-actions"><a className="btn ghost" href={`/api/runs/${r.id}/pdf`} download><IconDownload />Download PDF</a></div>
+                )}
                 {stuck && (
                   <>
                     <div className="run-error">{r.error ?? "It stopped before finishing. Your progress is saved."}</div>
@@ -440,6 +447,57 @@ export default function Home() {
       )}
 
       {toast && <div className={`toast ${toast.kind === "error" ? "error" : ""}`} role="status">{toast.text}</div>}
+    </main>
+  );
+}
+
+/* ---------------- website sign-in ---------------- */
+
+function Login({ onDone }: { onDone: () => void }) {
+  const slot = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    window.onTelegramAuth = async (user) => {
+      setError(null);
+      const res = await fetch("/api/auth/telegram", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(user) });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) onDone(); else setError(json.error ?? "That didn't work. Try again.");
+    };
+    // Telegram's login button: it opens a Telegram confirmation, then calls onTelegramAuth.
+    const el = slot.current;
+    if (el && !el.childElementCount) {
+      const sc = document.createElement("script");
+      sc.src = "https://telegram.org/js/telegram-widget.js?22";
+      sc.async = true;
+      sc.setAttribute("data-telegram-login", BOT_USERNAME);
+      sc.setAttribute("data-size", "large");
+      sc.setAttribute("data-radius", "12");
+      sc.setAttribute("data-request-access", "write"); // so the bot can send them their PDFs
+      sc.setAttribute("data-onauth", "onTelegramAuth(user)");
+      el.appendChild(sc);
+    }
+    return () => { window.onTelegramAuth = undefined; };
+  }, [onDone]);
+
+  return (
+    <main className="landing">
+      <div className="landing-inner">
+        <img src="/icon.svg" alt="" className="landing-logo" />
+        <h1>One-pagers written for one buyer.</h1>
+        <p className="landing-sub">Tell Pagesmith who you're selling to and what's hurting. It writes the page, checks every claim against your sources, scores it, and hands you the PDF.</p>
+        <ol className="landing-steps">
+          <li><span><b>Add your offer</b> and the facts you can back up, once.</span></li>
+          <li><span><b>Name the buyer</b> and their main problem.</span></li>
+          <li><span><b>Get the PDF</b>, here and in Telegram, usually within minutes.</span></li>
+        </ol>
+        <div className="landing-cta">
+          <div ref={slot} className="tg-login" />
+          <a className="btn ghost" href={`https://t.me/${BOT_USERNAME}`} target="_blank" rel="noreferrer">Open in Telegram</a>
+        </div>
+        {error && <p className="landing-error">{error}</p>}
+        <p className="landing-foot">Free to use. Questions or feedback? Message <a href={`https://t.me/${OWNER.slice(1)}`} target="_blank" rel="noreferrer">{OWNER}</a>.</p>
+      </div>
     </main>
   );
 }
@@ -478,6 +536,7 @@ function stripEmpty<T extends object>(o: T): Partial<T> {
 const Svg = ({ children }: { children: React.ReactNode }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
+function IconDownload() { return <Svg><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></Svg>; }
 function IconPlus() { return <Svg><path d="M12 5v14M5 12h14" /></Svg>; }
 function IconTrash() { return <Svg><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></Svg>; }
 function IconCrown() { return <Svg><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5L3 8z" /></Svg>; }

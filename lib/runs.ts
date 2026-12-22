@@ -20,7 +20,7 @@ import { ModelStopError } from "@/lib/ai/providers/anthropic";
 import { advance, startState, type RunState } from "@/lib/onepager/pipeline";
 import { renderPdf } from "@/lib/onepager/render";
 import { claimRun, failRun, saveStep, type RunRow } from "@/lib/db";
-import { sendDocument, sendMessage, type Keyboard } from "@/lib/telegram/bot";
+import { BotError, sendDocument, sendMessage, type Keyboard } from "@/lib/telegram/bot";
 
 /** A step gives up after this long, so it can still report the failure before the host stops it. */
 export const STEP_TIMEOUT_MS = 270_000;
@@ -112,7 +112,14 @@ function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 }
 
-/** The finished one-pager, sent to the user's chat. */
+export function pdfFilename(run: RunRow): string {
+  return `pagesmith-${slug(run.intake.buyerCompany)}-${slug(run.intake.buyerRole)}.pdf`;
+}
+
+/**
+ * The finished one-pager, sent to the user's chat. If Telegram won't let the bot message them
+ * (they signed in on the website and never started the bot), the PDF still waits on the website.
+ */
 export async function deliver(run: RunRow, state: RunState): Promise<void> {
   const r = state.result!;
   const { pdf } = await renderPdf(r.draft, { title: `${run.offer.product} for ${run.intake.buyerCompany}`, author: run.offer.seller });
@@ -120,7 +127,12 @@ export async function deliver(run: RunRow, state: RunState): Promise<void> {
   const caption = r.status === "ship"
     ? `Your one-pager for the ${who} is ready. It scored ${r.review.total}/100.`
     : `Here's the best draft for the ${who}. It scored ${r.review.total}/100, under the 80 needed to ship, after ${r.steps.length} drafts. Worth a read before you send it.`;
-  await sendDocument(run.telegram_id, pdf, `pagesmith-${slug(run.intake.buyerCompany)}-${slug(run.intake.buyerRole)}.pdf`, caption);
+  try {
+    await sendDocument(run.telegram_id, pdf, pdfFilename(run), caption);
+  } catch (e) {
+    if (!(e instanceof BotError)) throw e;
+    console.error(`run ${run.id}: PDF not sent to Telegram (${e.message}); it's on the website`);
+  }
 }
 
 /** Does one step of a run. Called after the step route has answered, so it can take minutes. */

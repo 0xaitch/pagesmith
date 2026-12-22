@@ -118,6 +118,7 @@ export function relevantProof(d: Draft, lib: LibraryItem[], intake: Intake): Cri
     .map((id) => lib.find((i) => i.id === id)).filter((i): i is LibraryItem => !!i);
   if (!items.length) return r("B4", 0, "No proof block", "Add a case study from the same industry");
   const same = (a?: string, b?: string) => !!a && !!b && (norm(a).includes(norm(b)) || norm(b).includes(norm(a)));
+  if (!intake.industry && !intake.size) return r("B4", 1, "Can't tell if the proof is from a peer: the buyer's industry wasn't given", "Add the buyer's industry to check the proof fits");
   if (items.some((i) => same(i.industry, intake.industry))) return r("B4", 2, `Peer proof from ${intake.industry}`);
   if (items.some((i) => same(i.size, intake.size))) return r("B4", 1, "Proof matches size but not industry", `Swap in a ${intake.industry} case study if the library has one`);
   return r("B4", 0, "Proof is from an unrelated industry and size", `Use a ${intake.industry} case study`);

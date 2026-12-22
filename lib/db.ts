@@ -142,6 +142,14 @@ export async function getRun(id: string): Promise<RunRow | null> {
   return rows[0] ? fixId(rows[0]) : null;
 }
 
+/** How many one-pagers were started in the last 24 hours: by one user, or by everyone. */
+export async function runsInLastDay(userId?: number): Promise<number> {
+  const rows = userId == null
+    ? await q<{ n: number }>(`select count(*)::int as n from runs where created_at > now() - interval '24 hours'`)
+    : await q<{ n: number }>(`select count(*)::int as n from runs where telegram_id = $1 and created_at > now() - interval '24 hours'`, [userId]);
+  return rows[0]?.n ?? 0;
+}
+
 export interface RunSummary {
   id: string;
   status: RunStatus;

@@ -4,7 +4,7 @@
  * the server is the whole login: no passwords, no cookies.
  * https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 export interface TelegramUser {
   id: number;
@@ -60,11 +60,44 @@ export function verifyInitData(initData: string, botToken: string, maxAgeSeconds
   }
 }
 
+/**
+ * "Log in with Telegram" on the website: the widget hands the page the user's details, signed
+ * with SHA-256 of the bot token (a different scheme from the mini app's).
+ * https://core.telegram.org/widgets/login#checking-authorization
+ */
+export function signLoginWidget(dataCheckString: string, botToken: string): string {
+  const secret = createHash("sha256").update(botToken).digest();
+  return createHmac("sha256", secret).update(dataCheckString).digest("hex");
+}
+
+export function verifyLoginWidget(data: Record<string, unknown>, botToken: string, maxAgeSeconds = 24 * 3600, now = Date.now()): InitDataCheck {
+  const hash = typeof data.hash === "string" ? data.hash : "";
+  if (!hash) return { ok: false, reason: "Login data is not signed" };
+  const fields = Object.entries(data)
+    .filter(([k, v]) => k !== "hash" && v !== undefined && v !== null && v !== "")
+    .map(([k, v]) => [k, String(v)] as const)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const expected = Buffer.from(signLoginWidget(fields.map(([k, v]) => `${k}=${v}`).join("\n"), botToken), "hex");
+  const given = Buffer.from(hash, "hex");
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, reason: "Login data signature does not match" };
+  const authDate = Number(data.auth_date);
+  if (!Number.isFinite(authDate) || now / 1000 - authDate > maxAgeSeconds) return { ok: false, reason: "Login has expired; please log in again" };
+  const id = Number(data.id);
+  if (!Number.isInteger(id) || id <= 0) return { ok: false, reason: "Login data has no user" };
+  return {
+    ok: true, authDate,
+    user: { id, first_name: String(data.first_name ?? ""), last_name: data.last_name ? String(data.last_name) : undefined, username: data.username ? String(data.username) : undefined },
+  };
+}
+
 /** Telegram user ids allowed to use Pagesmith, from ALLOWED_TELEGRAM_IDS (comma separated). */
 export function allowedIds(env = process.env.ALLOWED_TELEGRAM_IDS): Set<number> {
   return new Set((env ?? "").split(",").map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0));
 }
 
-export function isAllowed(userId: number, env = process.env.ALLOWED_TELEGRAM_IDS): boolean {
-  return allowedIds(env).has(userId);
+/** Whether Pagesmith is open to every Telegram account (OPEN_ACCESS=true) rather than an allowlist. */
+export const isOpen = (open = process.env.OPEN_ACCESS) => open === "true";
+
+export function isAllowed(userId: number, env = process.env.ALLOWED_TELEGRAM_IDS, open = process.env.OPEN_ACCESS): boolean {
+  return isOpen(open) || allowedIds(env).has(userId);
 }

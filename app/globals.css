@@ -132,6 +132,7 @@ button { font: inherit; color: inherit; }
 .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface); border-radius: 99px; padding: 7px 12px; font-size: 13.5px; font-weight: 550; cursor: pointer; transition: all .15s ease; }
 .chip:hover { border-color: var(--accent); color: var(--accent-text); }
 .chip svg { width: 14px; height: 14px; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 /* ---------- library items ---------- */
 .item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 10px; box-shadow: var(--shadow); animation: rise .2s ease both; }
@@ -191,6 +192,25 @@ button { font: inherit; color: inherit; }
 .state h1 { font-size: 20px; letter-spacing: -0.02em; margin: 0 0 6px; }
 .state p { color: var(--muted); margin: 0; max-width: 300px; }
 .skeleton { height: 14px; border-radius: 8px; background: linear-gradient(90deg, var(--surface-2), var(--border), var(--surface-2)); background-size: 200% 100%; animation: sweep 1.2s linear infinite; }
+
+/* ---------- website landing / sign-in ---------- */
+.landing { min-height: 100vh; display: grid; place-items: center; padding: 40px 20px; background:
+  radial-gradient(700px 380px at 50% -80px, var(--accent-soft), transparent 70%), var(--bg); }
+.landing-inner { width: 100%; max-width: 460px; text-align: center; animation: rise .35s ease both; }
+.landing-logo { width: 64px; height: 64px; border-radius: 18px; box-shadow: 0 10px 30px rgb(107 77 255 / 30%); margin-bottom: 22px; }
+.landing h1 { font-size: 30px; line-height: 1.15; letter-spacing: -0.03em; margin: 0 0 12px; font-weight: 700; }
+.landing-sub { color: var(--muted); margin: 0 auto 24px; max-width: 400px; font-size: 15.5px; }
+.landing-steps { list-style: none; counter-reset: s; padding: 0; margin: 0 0 28px; text-align: left; display: grid; gap: 8px; }
+.landing-steps li { counter-increment: s; display: flex; gap: 12px; align-items: baseline; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; font-size: 14.5px; color: var(--muted); }
+.landing-steps li::before { content: counter(s); flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--accent-soft); color: var(--accent-text); }
+.landing-steps b { color: var(--text); font-weight: 600; }
+.landing-cta { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.tg-login { min-height: 48px; }
+.landing-error { color: var(--danger); font-size: 14px; margin: 14px 0 0; }
+.landing-foot { color: var(--faint); font-size: 13px; margin-top: 28px; }
+.landing-foot a { color: var(--accent-text); text-decoration: none; }
+a.btn { text-decoration: none; }
+.btn svg { width: 16px; height: 16px; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes pulse { 50% { opacity: .3; } }

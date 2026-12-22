@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { LLMClient } from "@/lib/ai/client";
 import { FILLER } from "./checks";
 import { CRITERIA, GATES, JOB_SHAPES, type Review } from "./rubric";
-import { BlockRole, Draft, Zone, type Intake, type LibraryItem, type Offer } from "./types";
+import { BlockRole, buyerLine, Draft, Zone, type Intake, type LibraryItem, type Offer } from "./types";
 
 /* ---------------- what the model returns ---------------- */
 
@@ -92,7 +92,7 @@ What it is: ${offer.summary}
 Brand colour: ${offer.brandColor ?? "none given"}
 
 READER
-${intake.buyerRole} at ${intake.buyerCompany} (${intake.industry}${intake.size ? `, ${intake.size}` : ""})
+${buyerLine(intake)}
 Job of this page: ${intake.job}
 Pain: ${intake.pain}${intake.painQuote ? `\nPain in their words: "${intake.painQuote}"` : ""}
 Main objection: ${intake.objection ?? "none recorded"}

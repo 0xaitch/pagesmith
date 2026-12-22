@@ -9,11 +9,11 @@ import { z } from "zod";
 export const Job = z.enum(["executive_brief", "champion_kit", "technical_fit", "comparison", "recap"]);
 export type Job = z.infer<typeof Job>;
 
-/** Who will read it and what they care about (MEDDICC-style intake). */
+/** Who will read it and what they care about (MEDDICC-style intake). Only company, role and pain are required. */
 export const Intake = z.object({
   buyerCompany: z.string(),
   buyerRole: z.string(), // as given, e.g. "CFO", "Head of Platform"
-  industry: z.string(),
+  industry: z.string().default(""), // blank when not given; checks that need it say so
   size: z.string().optional(), // e.g. "50-200", "series B"
   job: Job,
   pain: z.string(),
@@ -83,3 +83,9 @@ export const Draft = z.object({
   render: z.object({ pageCount: z.number(), whitespaceRatio: z.number() }).partial().optional(),
 });
 export type Draft = z.infer<typeof Draft>;
+
+/** "CFO at Northwind Bank (Fintech, 200-500)", leaving out whatever wasn't given. */
+export function buyerLine(i: Pick<Intake, "buyerRole" | "buyerCompany" | "industry" | "size">): string {
+  const extra = [i.industry, i.size].filter(Boolean).join(", ");
+  return `${i.buyerRole} at ${i.buyerCompany}${extra ? ` (${extra})` : ""}`;
+}

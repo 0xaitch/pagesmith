@@ -8,7 +8,7 @@
 import { z } from "zod";
 import type { LLMClient } from "@/lib/ai/client";
 import { CRITERIA, JOB_SHAPES, RUBRIC_VERSION, type CriterionResult, type GateResult, type Score } from "./rubric";
-import type { Block, Draft, Intake } from "./types";
+import { buyerLine, type Block, type Draft, type Intake } from "./types";
 
 export const JUDGED_IDS = CRITERIA.filter((c) => c.method !== "auto").map((c) => c.id);
 
@@ -83,7 +83,7 @@ export function judgePrompt(d: Draft, intake: Intake, skim: SkimResult): string 
     .map((b) => `[${b.id}] role=${b.role} zone=${b.zone} size=${b.fontPt}pt\n${b.text}`)
     .join("\n\n");
   return `INTAKE
-Buyer: ${intake.buyerRole} at ${intake.buyerCompany} (${intake.industry}${intake.size ? `, ${intake.size}` : ""})
+Buyer: ${buyerLine(intake)}
 Job of this one-pager: ${intake.job}
 Pain: ${intake.pain}${intake.painQuote ? `\nPain in the buyer's words: "${intake.painQuote}"` : ""}
 Main objection: ${intake.objection ?? "none recorded"}
