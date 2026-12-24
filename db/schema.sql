@@ -40,4 +40,10 @@ create table if not exists runs (
 -- For databases made before the column existed.
 alter table runs add column if not exists claims int not null default 0;
 
+-- Website login links already used, so each works once. Old ones are cleared as new ones are used.
+create table if not exists used_login_links (
+  nonce   text primary key,
+  used_at timestamptz not null default now()
+);
+
 create index if not exists runs_by_user on runs (telegram_id, created_at desc);

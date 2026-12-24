@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { afterEach, vi } from "vitest";
-import { makeSessionCookie, readSession } from "@/lib/web-session";
-import { allowedIds, isAllowed, signInitData, signLoginWidget, verifyInitData, verifyLoginWidget } from "./auth";
+import { makeLoginLink, makeSessionCookie, readLoginLink, readSession } from "@/lib/web-session";
+import { allowedIds, isAllowed, signInitData, verifyInitData } from "./auth";
 
 const TOKEN = "123456:TEST-token";
 const now = Date.UTC(2026, 11, 18, 12);
@@ -47,22 +47,31 @@ describe("allowlist", () => {
   });
 });
 
-describe("website login (Telegram login widget)", () => {
-  const widget = (fields: Record<string, string | number>, token = TOKEN) => {
-    const check = Object.keys(fields).sort().map((k) => `${k}=${fields[k]}`).join("\n");
-    return { ...fields, hash: signLoginWidget(check, token) };
-  };
-  const now2 = Math.floor(now / 1000) - 30;
+describe("website login link from the bot", () => {
+  afterEach(() => vi.unstubAllEnvs());
 
-  it("accepts data signed for this bot", () => {
-    const r = verifyLoginWidget(widget({ id: 42, first_name: "Ada", username: "ada", auth_date: now2 }), TOKEN, 86400, now);
-    expect(r).toMatchObject({ ok: true, user: { id: 42, first_name: "Ada", username: "ada" } });
+  it("works for its user, and not once edited, signed elsewhere or expired", () => {
+    vi.stubEnv("SESSION_SECRET", "s1");
+    const t = makeLoginLink({ id: 42, first_name: "Ada" }, now);
+    const r = readLoginLink(t, now);
+    expect(r).toMatchObject({ user: { id: 42, first_name: "Ada" } });
+    expect(typeof (r as { nonce: string }).nonce).toBe("string");
+    expect(makeLoginLink({ id: 42, first_name: "Ada" }, now)).not.toBe(t); // each one is new
+
+    const [, mac] = t.split(".");
+    const forged = Buffer.from(JSON.stringify({ id: 1, n: "Eve", exp: 9e9, nonce: "x" })).toString("base64url");
+    expect(readLoginLink(`${forged}.${mac}`, now)).toBeNull();
+    expect(readLoginLink(t, now + 11 * 60 * 1000)).toBe("expired");
+    vi.stubEnv("SESSION_SECRET", "s2");
+    expect(readLoginLink(t, now)).toBeNull();
   });
 
-  it("rejects the mini app's scheme, other bots and edits", () => {
-    expect(verifyLoginWidget(widget({ id: 42, first_name: "Ada", auth_date: now2 }, "9:other"), TOKEN, 86400, now).ok).toBe(false);
-    expect(verifyLoginWidget({ ...widget({ id: 42, first_name: "Ada", auth_date: now2 }), id: 43 }, TOKEN, 86400, now).ok).toBe(false);
-    expect(verifyLoginWidget({ id: 42, auth_date: now2 }, TOKEN, 86400, now).ok).toBe(false);
+  it("can't be used as a session cookie, or the other way round", () => {
+    vi.stubEnv("SESSION_SECRET", "s1");
+    const t = makeLoginLink({ id: 42, first_name: "Ada" }, now);
+    expect(readSession(new Request("https://x/", { headers: { cookie: `ps_session=${t}` } }), now)).toBeNull();
+    const cookie = makeSessionCookie({ id: 42, first_name: "Ada" }, now).split(";")[0].slice("ps_session=".length);
+    expect(readLoginLink(cookie, now)).toBeNull();
   });
 });
 

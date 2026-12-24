@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BOT_USERNAME, OWNER } from "@/lib/telegram/copy";
+import { LOGIN_LINK, OWNER } from "@/lib/telegram/copy";
 
 /* ---------------- Telegram bridge ---------------- */
 
@@ -24,7 +24,7 @@ interface TelegramWebApp {
   HapticFeedback?: { notificationOccurred(t: "success" | "error" | "warning"): void; selectionChanged(): void };
 }
 declare global {
-  interface Window { Telegram?: { WebApp?: TelegramWebApp }; onTelegramAuth?: (user: Record<string, unknown>) => void }
+  interface Window { Telegram?: { WebApp?: TelegramWebApp } }
 }
 
 function waitForTelegram(): Promise<TelegramWebApp | null> {
@@ -453,32 +453,30 @@ export default function Home() {
 
 /* ---------------- website sign-in ---------------- */
 
+const LOGIN_PROBLEMS: Record<string, string> = {
+  expired: "That login link has expired. Ask the bot for a new one.",
+  used: "That login link was already used. Ask the bot for a new one.",
+  invalid: "That login link didn't work. Ask the bot for a new one.",
+};
+
 function Login({ onDone }: { onDone: () => void }) {
-  const slot = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
 
   useEffect(() => {
-    window.onTelegramAuth = async (user) => {
-      setError(null);
-      const res = await fetch("/api/auth/telegram", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(user) });
-      const json = await res.json().catch(() => ({}));
-      if (res.ok) onDone(); else setError(json.error ?? "That didn't work. Try again.");
-    };
-    // Telegram's login button: it opens a Telegram confirmation, then calls onTelegramAuth.
-    const el = slot.current;
-    if (el && !el.childElementCount) {
-      const sc = document.createElement("script");
-      sc.src = "https://telegram.org/js/telegram-widget.js?22";
-      sc.async = true;
-      sc.setAttribute("data-telegram-login", BOT_USERNAME);
-      sc.setAttribute("data-size", "large");
-      sc.setAttribute("data-radius", "12");
-      sc.setAttribute("data-request-access", "write"); // so the bot can send them their PDFs
-      sc.setAttribute("data-onauth", "onTelegramAuth(user)");
-      el.appendChild(sc);
-    }
-    return () => { window.onTelegramAuth = undefined; };
-  }, [onDone]);
+    const problem = new URLSearchParams(location.search).get("login");
+    if (problem) { setError(LOGIN_PROBLEMS[problem] ?? LOGIN_PROBLEMS.invalid); history.replaceState(null, "", "/"); }
+  }, []);
+
+  // After they tap the bot's login button (often in a new tab), carry on here too.
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(async () => {
+      const r = await fetch("/api/profile").catch(() => null);
+      if (r?.ok) onDone();
+    }, 3000);
+    return () => clearInterval(t);
+  }, [waiting, onDone]);
 
   return (
     <main className="landing">
@@ -492,8 +490,10 @@ function Login({ onDone }: { onDone: () => void }) {
           <li><span><b>Get the PDF</b>, here and in Telegram, usually within minutes.</span></li>
         </ol>
         <div className="landing-cta">
-          <div ref={slot} className="tg-login" />
-          <a className="btn ghost" href={`https://t.me/${BOT_USERNAME}`} target="_blank" rel="noreferrer">Open in Telegram</a>
+          <a className="btn" href={LOGIN_LINK} target="_blank" rel="noreferrer" onClick={() => { setWaiting(true); setError(null); }}><IconTelegram />Log in with Telegram</a>
+          <p className="landing-hint">{waiting
+            ? "Now tap Start in the Pagesmith chat, then the “Log in to the website” button it sends you."
+            : "Opens the Pagesmith bot, which sends you a one-time login button."}</p>
         </div>
         {error && <p className="landing-error">{error}</p>}
         <p className="landing-foot">Free to use. Questions or feedback? Message <a href={`https://t.me/${OWNER.slice(1)}`} target="_blank" rel="noreferrer">{OWNER}</a>.</p>
@@ -536,6 +536,7 @@ function stripEmpty<T extends object>(o: T): Partial<T> {
 const Svg = ({ children }: { children: React.ReactNode }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
+function IconTelegram() { return <Svg><path d="M21 4 3 11l6 2.5M21 4l-3.5 16-8.5-6.5M21 4 9 13.5V19l3-3" /></Svg>; }
 function IconDownload() { return <Svg><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></Svg>; }
 function IconPlus() { return <Svg><path d="M12 5v14M5 12h14" /></Svg>; }
 function IconTrash() { return <Svg><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></Svg>; }

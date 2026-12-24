@@ -2,7 +2,8 @@ import { requeueRun, upsertUser } from "@/lib/db";
 import { appUrl, startWork } from "@/lib/runs";
 import { isAllowed } from "@/lib/telegram/auth";
 import { answerCallbackQuery, openAppKeyboard, sendMessage } from "@/lib/telegram/bot";
-import { help, notInvited, openPrompt, welcome } from "@/lib/telegram/copy";
+import { help, loginPrompt, notInvited, openPrompt, welcome } from "@/lib/telegram/copy";
+import { LINK_MINUTES, makeLoginLink } from "@/lib/web-session";
 
 interface From { id: number; first_name: string; username?: string }
 interface Update {
@@ -26,7 +27,10 @@ export async function POST(req: Request) {
         await sendMessage(m.chat.id, text.startsWith("/help") ? help() : notInvited(m.from.first_name, m.from.id));
       } else {
         await upsertUser(m.from);
-        if (text.startsWith("/help")) await sendMessage(m.chat.id, help(), openAppKeyboard(appUrl()));
+        if (text === "/login" || text === "/start login") {
+          const link = `${appUrl()}/api/auth/link?t=${makeLoginLink(m.from)}`;
+          await sendMessage(m.chat.id, loginPrompt(LINK_MINUTES), { inline_keyboard: [[{ text: "Log in to the website", url: link }]] });
+        } else if (text.startsWith("/help")) await sendMessage(m.chat.id, help(), openAppKeyboard(appUrl()));
         else if (text.startsWith("/start")) await sendMessage(m.chat.id, welcome(m.from.first_name), openAppKeyboard(appUrl()));
         else await sendMessage(m.chat.id, openPrompt(), openAppKeyboard(appUrl()));
       }

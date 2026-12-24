@@ -31,6 +31,13 @@ export async function upsertUser(u: TelegramUser): Promise<void> {
   );
 }
 
+/** Marks a website login link as used. False if it already was. */
+export async function useLoginLink(nonce: string): Promise<boolean> {
+  await q(`delete from used_login_links where used_at < now() - interval '1 day'`);
+  const r = await q(`insert into used_login_links (nonce) values ($1) on conflict do nothing returning nonce`, [nonce]);
+  return r.length > 0;
+}
+
 export interface Profile { offer: Offer | null; library: LibraryItem[] }
 
 export async function getProfile(userId: number): Promise<Profile> {

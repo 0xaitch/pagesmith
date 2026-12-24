@@ -17,6 +17,7 @@ ${open ? `Free to use, here or at ${WEBSITE}. Questions or feedback? Message ${O
 
 export const COMMANDS = [
   { command: "start", description: "Open Pagesmith" },
+  { command: "login", description: "Log in on the website" },
   { command: "help", description: "How it works" },
 ];
 
@@ -25,6 +26,11 @@ export const welcome = (name: string) => `Hey ${name}, welcome to Pagesmith.
 Add your offer and the facts you can back up once. Then tell me about the buyer, and I'll write a one-pager for that one reader, score it, and send the PDF here. Usually takes a few minutes.
 
 Tap below to get started.`;
+
+export const loginPrompt = (minutes: number) => `Here's your login for ${WEBSITE}. Tap the button to log in on the website. It works once, for the next ${minutes} minutes.`;
+
+/** Deep link that opens the bot and asks it for a website login. */
+export const LOGIN_LINK = `https://t.me/${BOT_USERNAME}?start=login`;
 
 export const help = () => `How Pagesmith works:
 

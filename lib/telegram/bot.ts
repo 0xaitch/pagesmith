@@ -3,7 +3,7 @@
  * https://core.telegram.org/bots/api
  */
 
-type InlineButton = { text: string; web_app?: { url: string }; callback_data?: string };
+type InlineButton = { text: string; web_app?: { url: string }; callback_data?: string; url?: string };
 export type Keyboard = { inline_keyboard: InlineButton[][] };
 
 function token(): string {
